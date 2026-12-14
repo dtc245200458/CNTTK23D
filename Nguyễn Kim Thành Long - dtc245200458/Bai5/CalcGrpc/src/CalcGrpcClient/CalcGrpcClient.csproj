@@ -16,4 +16,8 @@
     </PackageReference>
   </ItemGroup>
 
+  <ItemGroup>
+    <Protobuf Include="..\CalcGrpcService\Protos\calculator.proto" GrpcServices="Client" />
+  </ItemGroup>
+
 </Project>
