@@ -16,4 +16,8 @@
     </PackageReference>
   </ItemGroup>
 
+  <ItemGroup>
+    <Protobuf Include="..\Submission.GrpcService\Protos\submission.proto" GrpcServices="Client" />
+  </ItemGroup>
+
 </Project>

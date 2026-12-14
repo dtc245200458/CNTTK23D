@@ -10,4 +10,8 @@
     <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Protobuf Include="Protos\submission.proto" GrpcServices="Server" />
+  </ItemGroup>
+
 </Project>

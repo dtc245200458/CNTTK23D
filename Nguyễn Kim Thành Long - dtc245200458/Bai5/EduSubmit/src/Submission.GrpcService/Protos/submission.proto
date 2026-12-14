@@ -1,0 +1,57 @@
+syntax = "proto3";
+option csharp_namespace = "EduSubmit.Grpc";
+package submission;
+
+service SubmissionService {
+  rpc CreateSubmission (CreateSubmissionRequest) returns (SubmissionReply);
+  rpc GetSubmission (GetSubmissionRequest) returns (SubmissionReply);
+  rpc ListSubmissions (ListSubmissionsRequest) returns (stream SubmissionReply);
+  rpc GradeSubmission (GradeSubmissionRequest) returns (SubmissionReply);
+  rpc GetSubmissionHistory (HistoryRequest) returns (stream HistoryEvent);
+}
+
+message CreateSubmissionRequest {
+  string student_id = 1;
+  string student_name = 2;
+  string assignment_code = 3;
+  string file_url = 4;
+}
+
+message GetSubmissionRequest {
+  string id = 1;
+}
+
+message ListSubmissionsRequest {
+  string assignment_code = 1;
+  int32 delay_ms = 2;
+}
+
+message GradeSubmissionRequest {
+  string id = 1;
+  double score = 2;
+  string feedback = 3;
+}
+
+message SubmissionReply {
+  string id = 1;
+  string student_id = 2;
+  string student_name = 3;
+  string assignment_code = 4;
+  string file_url = 5;
+  string status = 6;
+  double score = 7;
+  string feedback = 8;
+  string submitted_at = 9;
+}
+
+message HistoryRequest {
+  string student_id = 1;
+}
+
+message HistoryEvent {
+  string submission_id = 1;
+  string assignment_code = 2;
+  string action = 3;
+  string detail = 4;
+  string timestamp = 5;
+}
