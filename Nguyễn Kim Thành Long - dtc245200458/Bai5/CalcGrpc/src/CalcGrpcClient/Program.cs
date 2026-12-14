@@ -53,3 +53,45 @@ catch (RpcException ex)
 {
     Console.WriteLine($"Add(3, 4) cancel -> {ex.StatusCode}: {ex.Status.Detail}");
 }
+
+Console.WriteLine();
+Console.WriteLine("=== 3. SERVER STREAMING: BANG CUU CHUONG ===");
+using (var call1 = client.MultiplicationTable(new TableRequest { Number = 7, DelayMs = 200 }))
+{
+    await foreach (var row in call1.ResponseStream.ReadAllAsync())
+    {
+        Console.WriteLine($"[Client] dong {row.Step}: {row.Line}");
+    }
+}
+
+Console.WriteLine();
+Console.WriteLine("=== 4. SERVER STREAMING VOI DEADLINE 700ms (CAT GIUA CHUNG) ===");
+try
+{
+    using var call2 = client.MultiplicationTable(
+        new TableRequest { Number = 9, DelayMs = 200 },
+        deadline: DateTime.UtcNow.AddMilliseconds(700));
+    await foreach (var row in call2.ResponseStream.ReadAllAsync())
+    {
+        Console.WriteLine($"[Client] dong {row.Step}: {row.Line}");
+    }
+}
+catch (RpcException ex)
+{
+    Console.WriteLine($"MultiplicationTable(9) deadline -> {ex.StatusCode}: {ex.Status.Detail}");
+}
+
+Console.WriteLine();
+Console.WriteLine("=== 5. SERVER STREAMING VOI THAM SO KHONG HOP LE ===");
+try
+{
+    using var call3 = client.MultiplicationTable(new TableRequest { Number = 10, DelayMs = 100 });
+    await foreach (var row in call3.ResponseStream.ReadAllAsync())
+    {
+        Console.WriteLine($"[Client] dong {row.Step}: {row.Line}");
+    }
+}
+catch (RpcException ex)
+{
+    Console.WriteLine($"MultiplicationTable(10) -> {ex.StatusCode}: {ex.Status.Detail}");
+}
