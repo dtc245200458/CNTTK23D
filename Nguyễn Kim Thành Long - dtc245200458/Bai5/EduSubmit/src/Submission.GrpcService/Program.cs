@@ -1,6 +1,12 @@
+using Submission.GrpcService.Services;
+
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton<SubmissionStore>();
+builder.Services.AddGrpc();
+
 var app = builder.Build();
 
-app.MapGet("/", () => "Hello World!");
+app.MapGrpcService<SubmissionGrpcService>();
+app.MapGet("/", () => "EduSubmit gRPC dang chay.");
 
 app.Run();
