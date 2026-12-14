@@ -1,4 +1,4 @@
-﻿using EduSubmit.Grpc;
+using EduSubmit.Grpc;
 using Grpc.Core;
 using Grpc.Net.Client;
 
