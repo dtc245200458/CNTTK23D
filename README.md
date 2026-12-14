@@ -4,6 +4,31 @@
 
 Thư mục nộp bài tập và đồ án của sinh viên lớp **Phát triển ứng dụng phân tán** (K23.K1.D2.2627.CNTT K23D).
 
+## 📢 Thông báo – Bài 4: BookGraphql và EduSubmit (cập nhật 02/12/2026)
+
+Cho phép tất cả sinh viên nộp Bài 4. Hạn nộp của lớp CNTTK23D:
+
+| Nội dung | Hạn nộp đúng hạn |
+|---|---|
+| BookGraphql | trước 12h00 ngày 04/12/2026 |
+| EduSubmit | trước 21h00 ngày 04/12/2026 |
+| Hạn chót nhận bài | 12h00 ngày 05/12/2026 (sau giờ này không nhận bài) |
+
+Cách nộp: đặt bài trong thư mục `Bai4/` của mình (`<Họ tên> - <MSSV>/Bai4/`), mở một Pull Request duy nhất, tiêu đề `Bai4 - MSSV - Họ tên`. Nộp sau hạn đúng hạn nhưng trước 12h00 ngày 05/12/2026 vẫn được chấm, không được điểm tiêu chí "Nộp đúng quy cách". Hệ thống tự gắn nhãn Đúng hạn / Muộn / Quá hạn theo mốc 21h00 ngày 04/12/2026.
+
+### Thang điểm Bài 4: 5 tiêu chí, tổng 10 điểm
+
+| Tiêu chí | Điểm | Đạt điểm tối đa khi |
+|---|---|---|
+| Chạy đúng | 3 | Máy chủ và máy khách chạy được; 3 truy vấn BookGraphql và 2 truy vấn EduSubmit trả đúng JSON |
+| Đúng cơ chế GraphQL | 3 | Một điểm cuối /graphql, có bước kiểm tra truy vấn, phản hồi có data hoặc errors, submissionCount do resolver tính |
+| Xử lý lỗi | 2 | Truy vấn sai trả errors rõ ràng; máy khách đọc mã trạng thái và errors trước khi dùng data |
+| Thí nghiệm | 1 | Bảng Phá thử có dự đoán trước: tối thiểu 4 dòng (BookGraphql), 8 ca (EduSubmit) |
+| Nộp đúng quy cách | 1 | Thư mục Bai4, một PR, đúng hạn trước (12h và 21h) |
+| Tổng | 10 | |
+
+Phương án chấm: BookGraphql và EduSubmit mỗi bài chấm theo thang 10 điểm ở trên, tỷ lệ 50:50. Điểm Bài 4 = (điểm BookGraphql + điểm EduSubmit) / 2.
+
 ## 📢 Thông báo – Hạn sửa Bài 1, Bài 2 (cập nhật 17/11/2026)
 
 1. Chỉ chấm những bạn **đã có Pull Request (PR)**. Bạn nào chưa nộp PR thì không chấm.
