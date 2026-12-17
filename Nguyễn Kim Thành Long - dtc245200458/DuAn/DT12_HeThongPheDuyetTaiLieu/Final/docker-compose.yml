@@ -1,0 +1,23 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: dt12-rabbitmq
+    ports:
+      - "5672:5672"     # AMQP broker port
+      - "15672:15672"   # RabbitMQ Management UI (http://localhost:15672)
+    environment:
+      # LƯU Ý: Tài khoản mặc định guest/guest chỉ dùng cho phát triển local.
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - dt12_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  dt12_rabbitmq_data:

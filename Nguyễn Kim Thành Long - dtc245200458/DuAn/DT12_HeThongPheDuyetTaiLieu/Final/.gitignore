@@ -1,0 +1,12 @@
+bin/
+obj/
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+uploads/*
+!uploads/.gitkeep
+.vs/
+.vscode/
+*.user
+*.suo

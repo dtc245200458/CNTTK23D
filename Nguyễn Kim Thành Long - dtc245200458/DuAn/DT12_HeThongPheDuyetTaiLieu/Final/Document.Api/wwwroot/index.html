@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DT12 – Hệ thống Phê duyệt Tài liệu Phân tán</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <style>
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    .toast-enter { animation: slideUp 0.25s ease-out; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-indigo-500/30">
+
+  <!-- Header -->
+  <header class="border-b border-slate-800/80 bg-slate-900/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 space-y-3">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-white shadow-lg shadow-indigo-500/25">
+            DT12
+          </div>
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">
+              Hệ thống Phê duyệt Tài liệu Phân tán
+            </h1>
+            <p class="text-xs text-slate-400">
+              SQLite + Transactional Outbox · RabbitMQ · Notification Microservice · SignalR Realtime
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- User Switcher -->
+          <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-1.5">
+            <span class="text-[11px] text-slate-400 font-medium">Người dùng:</span>
+            <select id="userSelect" onchange="onUserSelectChange()" class="bg-transparent text-xs font-semibold text-indigo-300 focus:outline-none cursor-pointer">
+              <option value="nguyen.kim.thanh.long" class="bg-slate-900">nguyen.kim.thanh.long [Creator]</option>
+              <option value="truong.phong.hc" class="bg-slate-900">truong.phong.hc [Approver]</option>
+              <option value="ke.toan.truong" class="bg-slate-900">ke.toan.truong [Approver]</option>
+              <option value="ban.giam.doc" class="bg-slate-900">ban.giam.doc [Admin]</option>
+              <option value="__custom__" class="bg-slate-900">-- Nhập tùy chỉnh --</option>
+            </select>
+            <input id="customUserInput" type="text" placeholder="username..."
+              class="hidden w-28 bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-xs text-white focus:outline-none focus:border-indigo-500"
+              onchange="onCustomUserChange()" />
+          </div>
+
+          <!-- Notification Bell -->
+          <button onclick="switchTab('notifications')" class="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium transition">
+            <span>🔔 Thông báo</span>
+            <span id="unreadBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white">0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Health Pills & Navigation Tabs -->
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-1 border-t border-slate-800/60">
+        <nav class="flex items-center gap-1.5">
+          <button id="tabBtn-documents" onclick="switchTab('documents')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition">
+            📄 Quản lý Tài liệu
+          </button>
+          <button id="tabBtn-notifications" onclick="switchTab('notifications')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition">
+            📬 Hộp thư Thông báo
+          </button>
+          <button id="tabBtn-monitor" onclick="switchTab('monitor')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition">
+            📡 Giám sát & Outbox
+          </button>
+        </nav>
+
+        <div id="healthPills" class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span id="pillApi" class="px-2 py-0.5 rounded-full border bg-slate-800 text-slate-400 border-slate-700">API: ...</span>
+          <span id="pillSqlite" class="px-2 py-0.5 rounded-full border bg-slate-800 text-slate-400 border-slate-700">SQLite: ...</span>
+          <span id="pillRabbit" class="px-2 py-0.5 rounded-full border bg-slate-800 text-slate-400 border-slate-700">RabbitMQ: ...</span>
+          <span id="pillNotif" class="px-2 py-0.5 rounded-full border bg-slate-800 text-slate-400 border-slate-700">Notification: ...</span>
+          <span id="pillOutbox" class="px-2 py-0.5 rounded-full border bg-slate-800 text-slate-400 border-slate-700">Outbox Pending: 0</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- Alert Banner -->
+    <div id="alertBanner" class="hidden rounded-xl border px-4 py-3 text-sm flex items-center justify-between gap-3">
+      <span id="alertBannerText"></span>
+      <button onclick="hideAlert()" class="text-xs opacity-75 hover:opacity-100">✕</button>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+      <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5">
+        <p class="text-[11px] font-medium text-slate-400">Tổng tài liệu</p>
+        <p id="kpiTotal" class="text-2xl font-bold text-white mt-1">0</p>
+      </div>
+      <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5">
+        <p class="text-[11px] font-medium text-slate-400">Draft (Nháp)</p>
+        <p id="kpiDraft" class="text-2xl font-bold text-slate-300 mt-1">0</p>
+      </div>
+      <div class="rounded-xl bg-slate-900 border border-amber-500/30 p-3.5">
+        <p class="text-[11px] font-medium text-amber-300">Submitted</p>
+        <p id="kpiSubmitted" class="text-2xl font-bold text-amber-400 mt-1">0</p>
+      </div>
+      <div class="rounded-xl bg-slate-900 border border-emerald-500/30 p-3.5">
+        <p class="text-[11px] font-medium text-emerald-300">Approved</p>
+        <p id="kpiApproved" class="text-2xl font-bold text-emerald-400 mt-1">0</p>
+      </div>
+      <div class="rounded-xl bg-slate-900 border border-rose-500/30 p-3.5">
+        <p class="text-[11px] font-medium text-rose-300">Rejected</p>
+        <p id="kpiRejected" class="text-2xl font-bold text-rose-400 mt-1">0</p>
+      </div>
+      <div class="rounded-xl bg-slate-900 border border-slate-700 p-3.5">
+        <p class="text-[11px] font-medium text-slate-400">Cancelled</p>
+        <p id="kpiCancelled" class="text-2xl font-bold text-slate-400 mt-1">0</p>
+      </div>
+      <div class="rounded-xl bg-slate-900 border border-red-500/30 p-3.5">
+        <p class="text-[11px] font-medium text-red-300">Quá hạn</p>
+        <p id="kpiOverdue" class="text-2xl font-bold text-red-400 mt-1">0</p>
+      </div>
+      <div class="rounded-xl bg-slate-900 border border-indigo-500/30 p-3.5">
+        <p class="text-[11px] font-medium text-indigo-300">Duyệt TB (phút)</p>
+        <p id="kpiAvgMin" class="text-2xl font-bold text-indigo-400 mt-1">0</p>
+      </div>
+    </section>
+
+    <!-- TAB 1: DOCUMENTS -->
+    <section id="tab-documents" class="space-y-4">
+      <!-- Action & Filter Bar -->
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="openCreateModal()" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow shadow-indigo-500/20 transition">
+              + Tạo tài liệu
+            </button>
+            <button onclick="quickFilterPendingForMe()" class="px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold transition">
+              ⏳ Chờ tôi duyệt
+            </button>
+            <button onclick="quickFilterOverdue()" class="px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold transition">
+              🔥 Quá hạn
+            </button>
+            <button onclick="clearFilters()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition">
+              Xóa bộ lọc
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="runConcurrencyTest()" class="px-3 py-2 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 text-violet-300 border border-violet-500/40 text-xs font-semibold transition">
+              ⚡ Test Xung Đột (409)
+            </button>
+            <button onclick="exportCsv()" class="px-3 py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition">
+              ⬇ Xuất CSV
+            </button>
+            <button onclick="refreshAll()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition">
+              ↻ Làm mới
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+          <input id="filterSearch" type="text" placeholder="Tìm tiêu đề, nội dung, tag..."
+            class="lg:col-span-2 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+            onkeydown="if(event.key==='Enter') loadDocuments(1)" />
+          <select id="filterStatus" onchange="loadDocuments(1)" class="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+            <option value="">Tất cả trạng thái</option>
+            <option value="Draft">Draft (Nháp)</option>
+            <option value="Submitted">Submitted (Chờ duyệt)</option>
+            <option value="Approved">Approved (Đã duyệt)</option>
+            <option value="Rejected">Rejected (Từ chối)</option>
+            <option value="Cancelled">Cancelled (Đã hủy)</option>
+          </select>
+          <select id="filterPriority" onchange="loadDocuments(1)" class="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+            <option value="">Tất cả ưu tiên</option>
+            <option value="Urgent">Urgent (Khẩn cấp)</option>
+            <option value="High">High (Cao)</option>
+            <option value="Normal">Normal (Bình thường)</option>
+            <option value="Low">Low (Thấp)</option>
+          </select>
+          <select id="filterCategory" onchange="loadDocuments(1)" class="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+            <option value="">Tất cả danh mục</option>
+            <option value="Hành chính">Hành chính</option>
+            <option value="Tài chính">Tài chính</option>
+            <option value="Kỹ thuật">Kỹ thuật</option>
+            <option value="Nhân sự">Nhân sự</option>
+          </select>
+          <input id="filterApprover" type="text" placeholder="Lọc người duyệt..."
+            class="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+            onkeydown="if(event.key==='Enter') loadDocuments(1)" />
+        </div>
+      </div>
+
+      <!-- Documents List -->
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400">
+                <th class="py-3 px-4">Tài liệu</th>
+                <th class="py-3 px-3">Danh mục & Ưu tiên</th>
+                <th class="py-3 px-3">Người tạo → Duyệt</th>
+                <th class="py-3 px-3">Trạng thái</th>
+                <th class="py-3 px-3">Cập nhật</th>
+                <th class="py-3 px-4 text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="documentsTableBody" class="divide-y divide-slate-800/70 text-xs"></tbody>
+          </table>
+        </div>
+        <div id="documentsPagination" class="flex items-center justify-between px-4 py-3 border-t border-slate-800 text-xs text-slate-400"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: NOTIFICATIONS -->
+    <section id="tab-notifications" class="hidden space-y-4">
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm font-semibold text-white">Hộp thư Thông báo</h2>
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer ml-2">
+            <input id="notifAllUsers" type="checkbox" onchange="loadNotifications()" class="rounded bg-slate-800 border-slate-700" />
+            Xem tất cả người dùng
+          </label>
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer ml-2">
+            <input id="notifUnreadOnly" type="checkbox" onchange="loadNotifications()" class="rounded bg-slate-800 border-slate-700" />
+            Chỉ tin chưa đọc
+          </label>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="markAllNotificationsRead()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">
+            ✓ Đánh dấu đã đọc tất cả
+          </button>
+          <button onclick="loadNotifications()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition">
+            ↻ Tải lại
+          </button>
+        </div>
+      </div>
+      <div id="notificationsList" class="space-y-2.5"></div>
+    </section>
+
+    <!-- TAB 3: MONITOR & OUTBOX -->
+    <section id="tab-monitor" class="hidden space-y-5">
+      <!-- Distributed Flow Diagram -->
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Kiến trúc Luồng Sự kiện Phân tán (Live Health)</h2>
+            <p class="text-xs text-slate-400">Transactional Outbox Pattern đảm bảo không mất sự kiện ngay cả khi RabbitMQ tạm ngừng.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <a href="http://localhost:15672" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold transition">
+              🐰 RabbitMQ Management (15672)
+            </a>
+            <a href="/scalar/v1" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-semibold transition">
+              📘 API Docs (Scalar)
+            </a>
+          </div>
+        </div>
+
+        <div id="architectureFlow" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center text-xs">
+          <div class="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+            <div class="font-bold text-emerald-300">1. Client SPA</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Browser / Console</div>
+          </div>
+          <div id="nodeApi" class="rounded-xl border border-slate-700 bg-slate-950 p-3">
+            <div class="font-bold">2. Document.Api</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Port 5001</div>
+          </div>
+          <div id="nodeSqlite" class="rounded-xl border border-slate-700 bg-slate-950 p-3">
+            <div class="font-bold">3. SQLite + Outbox</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">ACID Transaction</div>
+          </div>
+          <div id="nodeRabbit" class="rounded-xl border border-slate-700 bg-slate-950 p-3">
+            <div class="font-bold">4. RabbitMQ</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">document.events</div>
+          </div>
+          <div id="nodeNotif" class="rounded-xl border border-slate-700 bg-slate-950 p-3">
+            <div class="font-bold">5. Notification.Svc</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Port 5002 + DB</div>
+          </div>
+          <div id="nodeSignalR" class="rounded-xl border border-slate-700 bg-slate-950 p-3">
+            <div class="font-bold">6. SignalR Push</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">/hubs/notifications</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Outbox Table -->
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-white">Hàng đợi Transactional Outbox (50 bản ghi gần nhất)</h3>
+          <button onclick="loadOutbox()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700">↻ Làm mới Outbox</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase text-slate-400">
+                <th class="py-2.5 px-4">EventType</th>
+                <th class="py-2.5 px-3">RoutingKey</th>
+                <th class="py-2.5 px-3">Trạng thái</th>
+                <th class="py-2.5 px-3">Retry</th>
+                <th class="py-2.5 px-3">Thời gian</th>
+                <th class="py-2.5 px-3">Lỗi gần nhất</th>
+                <th class="py-2.5 px-4 text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="outboxTableBody" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Create / Edit Document Modal -->
+  <div id="createModal" class="hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <h3 id="createModalTitle" class="text-base font-bold text-white">Tạo tài liệu mới (Draft)</h3>
+        <button onclick="closeCreateModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <form id="createDocForm" onsubmit="submitCreateOrEdit(event)" class="p-5 space-y-3.5 text-xs">
+        <input type="hidden" id="editDocId" />
+        <input type="hidden" id="editDocVersion" />
+        <div>
+          <label class="block font-medium text-slate-300 mb-1">Tiêu đề *</label>
+          <input id="docTitle" type="text" required placeholder="VD: Tờ trình phê duyệt ngân sách Q1"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block font-medium text-slate-300 mb-1">Nội dung *</label>
+          <textarea id="docContent" rows="4" required placeholder="Mô tả chi tiết nội dung cần phê duyệt..."
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white focus:outline-none focus:border-indigo-500"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Danh mục</label>
+            <select id="docCategory" class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white">
+              <option value="Hành chính">Hành chính</option>
+              <option value="Tài chính">Tài chính</option>
+              <option value="Kỹ thuật">Kỹ thuật</option>
+              <option value="Nhân sự">Nhân sự</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Mức ưu tiên</label>
+            <select id="docPriority" class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white">
+              <option value="Normal">Normal</option>
+              <option value="Low">Low</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Người phê duyệt *</label>
+            <input id="docApprover" type="text" required value="truong.phong.hc"
+              class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Hạn xử lý (tùy chọn)</label>
+            <input id="docDueDate" type="datetime-local"
+              class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-medium text-slate-300 mb-1">Tags (phân cách dấu phẩy)</label>
+          <input id="docTags" type="text" placeholder="tai-chinh, q1, khan"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeCreateModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Hủy</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-semibold text-white">Lưu tài liệu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Document Detail Modal -->
+  <div id="detailModal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl max-h-[90vh] rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h3 id="detailTitle" class="text-base font-bold text-white">Chi tiết tài liệu</h3>
+            <span id="detailBadges"></span>
+          </div>
+          <p id="detailMeta" class="text-[11px] text-slate-400 mt-1"></p>
+        </div>
+        <button onclick="closeDetailModal()" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+
+      <div id="detailBody" class="p-5 overflow-y-auto space-y-5 text-xs flex-1"></div>
+    </div>
+  </div>
+
+  <!-- Concurrency Test Modal -->
+  <div id="concurrencyModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-slate-900 border border-violet-500/40 shadow-2xl p-5 space-y-3 text-xs">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-violet-300">⚡ Kết quả Test Optimistic Concurrency (409 Conflict)</h3>
+        <button onclick="document.getElementById('concurrencyModal').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div id="concurrencyResult" class="space-y-2 text-slate-200"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none"></div>
+
+  <script>
+    const state = {
+      currentUser: 'nguyen.kim.thanh.long',
+      currentTab: 'documents',
+      page: 1,
+      pageSize: 10,
+      overdueOnly: false,
+      activeDetailId: null,
+      signalRConnected: false
+    };
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = new Headers(options.headers || {});
+      headers.set('X-User', state.currentUser);
+      if (!(options.body instanceof FormData) && options.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+
+      let response;
+      try {
+        response = await fetch(url, { ...options, headers });
+      } catch (err) {
+        throw new Error('Không thể kết nối tới Document.Api (http://localhost:5001). Vui lòng kiểm tra server.');
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+      const isJson = contentType.includes('application/json');
+      let payload = null;
+      if (isJson) {
+        try {
+          payload = await response.json();
+        } catch {
+          payload = null;
+        }
+      }
+
+      if (!response.ok) {
+        const msg = payload?.error || payload?.Error || `Lỗi HTTP ${response.status}`;
+        const detail = payload?.detail ? ` (${payload.detail})` : '';
+        const err = new Error(msg + detail);
+        err.status = response.status;
+        err.payload = payload;
+        throw err;
+      }
+
+      return payload;
+    }
+
+    function showAlert(message, type = 'info') {
+      const banner = document.getElementById('alertBanner');
+      const text = document.getElementById('alertBannerText');
+      const styles = {
+        success: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200',
+        error: 'bg-rose-500/15 border-rose-500/40 text-rose-200',
+        info: 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200'
+      };
+      banner.className = `rounded-xl border px-4 py-3 text-xs flex items-center justify-between gap-3 ${styles[type] || styles.info}`;
+      text.textContent = message;
+      banner.classList.remove('hidden');
+    }
+
+    function hideAlert() {
+      document.getElementById('alertBanner').classList.add('hidden');
+    }
+
+    function showToast(title, message) {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      el.className = 'toast-enter pointer-events-auto rounded-xl bg-slate-900 border border-indigo-500/50 shadow-xl p-3.5 text-xs';
+      el.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div class="font-semibold text-indigo-300">🔔 ${escapeHtml(title)}</div>
+          <button onclick="this.parentElement.parentElement.remove()" class="text-slate-400 hover:text-white">✕</button>
+        </div>
+        <p class="text-slate-300 mt-1">${escapeHtml(message)}</p>
+      `;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 6000);
+    }
+
+    function onUserSelectChange() {
+      const sel = document.getElementById('userSelect');
+      const customInput = document.getElementById('customUserInput');
+      if (sel.value === '__custom__') {
+        customInput.classList.remove('hidden');
+        customInput.focus();
+      } else {
+        customInput.classList.add('hidden');
+        state.currentUser = sel.value;
+        onUserChanged();
+      }
+    }
+
+    function onCustomUserChange() {
+      const val = document.getElementById('customUserInput').value.trim();
+      if (val) {
+        state.currentUser = val;
+        onUserChanged();
+      }
+    }
+
+    async function onUserChanged() {
+      await joinSignalRGroup();
+      await loadUnreadCount();
+      if (state.currentTab === 'notifications') {
+        await loadNotifications();
+      }
+      if (state.activeDetailId) {
+        await openDetailModal(state.activeDetailId);
+      }
+    }
+
+    function switchTab(tab) {
+      state.currentTab = tab;
+      ['documents', 'notifications', 'monitor'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tabBtn-${t}`);
+        btn.className = t === tab
+          ? 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition'
+          : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition';
+      });
+      if (tab === 'notifications') loadNotifications();
+      if (tab === 'monitor') { loadHealth(); loadOutbox(); }
+    }
+
+    function statusBadge(status, isOverdue = false) {
+      const map = {
+        Draft: 'bg-slate-700/60 text-slate-200 border-slate-600',
+        Submitted: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        Approved: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+        Rejected: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+        Cancelled: 'bg-slate-800 text-slate-400 border-slate-700'
+      };
+      const overdue = isOverdue
+        ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-red-500/25 text-red-300 border border-red-500/40 text-[10px] font-bold">QUÁ HẠN</span>`
+        : '';
+      return `<span class="px-2 py-0.5 rounded-full border text-[11px] font-semibold ${map[status] || ''}">${escapeHtml(status)}</span>${overdue}`;
+    }
+
+    function priorityBadge(priority) {
+      const map = {
+        Urgent: 'bg-red-500/20 text-red-300 border-red-500/40',
+        High: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
+        Normal: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+        Low: 'bg-slate-800 text-slate-400 border-slate-700'
+      };
+      return `<span class="px-2 py-0.5 rounded border text-[10px] font-semibold ${map[priority] || ''}">${escapeHtml(priority)}</span>`;
+    }
+
+    function formatDate(iso) {
+      if (!iso) return '—';
+      return new Date(iso).toLocaleString('vi-VN');
+    }
+
+    async function loadStats() {
+      try {
+        const s = await apiFetch('/documents/stats');
+        document.getElementById('kpiTotal').textContent = s.totalCount;
+        document.getElementById('kpiDraft').textContent = s.draftCount;
+        document.getElementById('kpiSubmitted').textContent = s.submittedCount;
+        document.getElementById('kpiApproved').textContent = s.approvedCount;
+        document.getElementById('kpiRejected').textContent = s.rejectedCount;
+        document.getElementById('kpiCancelled').textContent = s.cancelledCount;
+        document.getElementById('kpiOverdue').textContent = s.overdueCount;
+        document.getElementById('kpiAvgMin').textContent = s.averageApprovalMinutes;
+      } catch { /* ignore */ }
+    }
+
+    function buildFilterParams(page = state.page) {
+      const p = new URLSearchParams();
+      p.set('page', page);
+      p.set('pageSize', state.pageSize);
+      const search = document.getElementById('filterSearch').value.trim();
+      const status = document.getElementById('filterStatus').value;
+      const priority = document.getElementById('filterPriority').value;
+      const category = document.getElementById('filterCategory').value;
+      const approver = document.getElementById('filterApprover').value.trim();
+      if (search) p.set('search', search);
+      if (status) p.set('status', status);
+      if (priority) p.set('priority', priority);
+      if (category) p.set('category', category);
+      if (approver) p.set('approver', approver);
+      if (state.overdueOnly) p.set('overdueOnly', 'true');
+      return p;
+    }
+
+    function quickFilterPendingForMe() {
+      state.overdueOnly = false;
+      document.getElementById('filterStatus').value = 'Submitted';
+      document.getElementById('filterApprover').value = state.currentUser;
+      loadDocuments(1);
+    }
+
+    function quickFilterOverdue() {
+      state.overdueOnly = true;
+      document.getElementById('filterStatus').value = 'Submitted';
+      document.getElementById('filterApprover').value = '';
+      loadDocuments(1);
+    }
+
+    function clearFilters() {
+      state.overdueOnly = false;
+      document.getElementById('filterSearch').value = '';
+      document.getElementById('filterStatus').value = '';
+      document.getElementById('filterPriority').value = '';
+      document.getElementById('filterCategory').value = '';
+      document.getElementById('filterApprover').value = '';
+      loadDocuments(1);
+    }
+
+    async function loadDocuments(page = state.page) {
+      state.page = page;
+      const tbody = document.getElementById('documentsTableBody');
+      try {
+        const res = await apiFetch(`/documents?${buildFilterParams(page).toString()}`);
+        if (res.items.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-slate-400">Không tìm thấy tài liệu nào phù hợp bộ lọc.</td></tr>`;
+        } else {
+          tbody.innerHTML = res.items.map(d => `
+            <tr class="hover:bg-slate-800/40 transition">
+              <td class="py-3 px-4">
+                <button onclick="openDetailModal('${d.id}')" class="font-semibold text-white hover:text-indigo-300 text-left">
+                  ${escapeHtml(d.title)}
+                </button>
+                <div class="text-[11px] text-slate-400 mt-0.5 line-clamp-1">${escapeHtml(d.content)}</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">v${d.version} · ID: ${d.id.slice(0, 8)}...</div>
+              </td>
+              <td class="py-3 px-3 space-y-1">
+                <div class="text-slate-300 font-medium">${escapeHtml(d.category)}</div>
+                <div>${priorityBadge(d.priority)}</div>
+              </td>
+              <td class="py-3 px-3">
+                <div class="text-slate-200">${escapeHtml(d.creator)}</div>
+                <div class="text-[11px] text-indigo-300">→ ${escapeHtml(d.approver)}</div>
+              </td>
+              <td class="py-3 px-3">${statusBadge(d.status, d.isOverdue)}</td>
+              <td class="py-3 px-3 text-[11px] text-slate-400">
+                <div>${formatDate(d.updatedAt)}</div>
+                ${d.dueDate ? `<div class="text-[10px] text-slate-500">Hạn: ${formatDate(d.dueDate)}</div>` : ''}
+              </td>
+              <td class="py-3 px-4 text-right">
+                <button onclick="openDetailModal('${d.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white text-xs font-medium transition">
+                  Chi tiết
+                </button>
+              </td>
+            </tr>
+          `).join('');
+        }
+
+        const pag = document.getElementById('documentsPagination');
+        pag.innerHTML = `
+          <span>Hiển thị ${res.items.length} / ${res.totalCount} tài liệu (Trang ${res.page}/${Math.max(1, res.totalPages)})</span>
+          <div class="flex gap-1.5">
+            <button ${res.page <= 1 ? 'disabled' : ''} onclick="loadDocuments(${res.page - 1})" class="px-2.5 py-1 rounded bg-slate-800 disabled:opacity-40 hover:bg-slate-700 text-white">← Trước</button>
+            <button ${res.page >= res.totalPages ? 'disabled' : ''} onclick="loadDocuments(${res.page + 1})" class="px-2.5 py-1 rounded bg-slate-800 disabled:opacity-40 hover:bg-slate-700 text-white">Sau →</button>
+          </div>
+        `;
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    function openCreateModal(doc = null) {
+      document.getElementById('editDocId').value = doc ? doc.id : '';
+      document.getElementById('editDocVersion').value = doc ? doc.version : '';
+      document.getElementById('createModalTitle').textContent = doc ? `Chỉnh sửa tài liệu (v${doc.version})` : 'Tạo tài liệu mới (Draft)';
+      document.getElementById('docTitle').value = doc ? doc.title : '';
+      document.getElementById('docContent').value = doc ? doc.content : '';
+      document.getElementById('docCategory').value = doc ? doc.category : 'Hành chính';
+      document.getElementById('docPriority').value = doc ? doc.priority : 'Normal';
+      document.getElementById('docApprover').value = doc ? doc.approver : 'truong.phong.hc';
+      document.getElementById('docTags').value = doc ? (doc.tags || '') : '';
+      document.getElementById('docDueDate').value = doc?.dueDate ? new Date(doc.dueDate).toISOString().slice(0, 16) : '';
+      document.getElementById('createModal').classList.remove('hidden');
+    }
+
+    function closeCreateModal() {
+      document.getElementById('createModal').classList.add('hidden');
+    }
+
+    async function submitCreateOrEdit(e) {
+      e.preventDefault();
+      const id = document.getElementById('editDocId').value;
+      const dueVal = document.getElementById('docDueDate').value;
+      const body = {
+        title: document.getElementById('docTitle').value,
+        content: document.getElementById('docContent').value,
+        category: document.getElementById('docCategory').value,
+        priority: document.getElementById('docPriority').value,
+        approver: document.getElementById('docApprover').value,
+        tags: document.getElementById('docTags').value,
+        dueDate: dueVal ? new Date(dueVal).toISOString() : null
+      };
+
+      try {
+        if (id) {
+          body.expectedVersion = Number(document.getElementById('editDocVersion').value);
+          body.performedBy = state.currentUser;
+          await apiFetch(`/documents/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+          showAlert('Cập nhật tài liệu thành công.', 'success');
+        } else {
+          body.creator = state.currentUser;
+          await apiFetch('/documents', {
+            method: 'POST',
+            headers: { 'Idempotency-Key': crypto.randomUUID() },
+            body: JSON.stringify(body)
+          });
+          showAlert('Đã tạo tài liệu mới ở trạng thái Draft.', 'success');
+        }
+        closeCreateModal();
+        await refreshAll();
+        if (id && state.activeDetailId === id) await openDetailModal(id);
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function openDetailModal(id) {
+      state.activeDetailId = id;
+      try {
+        const detail = await apiFetch(`/documents/${id}`);
+        const d = detail.document;
+        document.getElementById('detailTitle').textContent = d.title;
+        document.getElementById('detailBadges').innerHTML = `${statusBadge(d.status, d.isOverdue)} ${priorityBadge(d.priority)} <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">v${d.version}</span>`;
+        document.getElementById('detailMeta').textContent = `Người tạo: ${d.creator} · Người duyệt: ${d.approver} · Danh mục: ${d.category} · Cập nhật: ${formatDate(d.updatedAt)}`;
+
+        const isSelf = state.currentUser.toLowerCase() === d.creator.toLowerCase();
+        const actionButtons = [];
+        if (d.status === 'Draft') {
+          actionButtons.push(`<button onclick='openEditFromDetail(${JSON.stringify(d).replace(/'/g, "&#39;")})' class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold">✏️ Chỉnh sửa</button>`);
+          actionButtons.push(`<button onclick="transitionDoc('${d.id}', 'submit', ${d.version})" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold">📤 Gửi duyệt (Submit)</button>`);
+          actionButtons.push(`<button onclick="transitionDoc('${d.id}', 'cancel', ${d.version})" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200">Hủy</button>`);
+          actionButtons.push(`<button onclick="deleteDoc('${d.id}', ${d.version})" class="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30">🗑 Xóa</button>`);
+        } else if (d.status === 'Submitted') {
+          actionButtons.push(`<button ${isSelf ? 'title="Cảnh báo: Creator tự duyệt sẽ bị chặn 403"' : ''} onclick="transitionDoc('${d.id}', 'approve', ${d.version})" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">✅ Phê duyệt (Approve)</button>`);
+          actionButtons.push(`<button onclick="rejectDocWithReason('${d.id}', ${d.version})" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold">❌ Từ chối (Reject)</button>`);
+          actionButtons.push(`<button onclick="transitionDoc('${d.id}', 'cancel', ${d.version})" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200">Hủy</button>`);
+        } else if (d.status === 'Rejected') {
+          actionButtons.push(`<button onclick="transitionDoc('${d.id}', 'revise', ${d.version})" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">🔄 Chỉnh sửa lại (Revise → Draft)</button>`);
+        }
+
+        const attachmentsHtml = detail.attachments.length === 0
+          ? '<p class="text-slate-500">Chưa có tệp đính kèm.</p>'
+          : detail.attachments.map(a => `
+            <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-lg px-3 py-2">
+              <div>
+                <a href="/documents/${d.id}/attachments/${a.attachmentId}/download" class="text-indigo-300 hover:underline font-medium">📎 ${escapeHtml(a.fileName)}</a>
+                <span class="text-[10px] text-slate-500 ml-2">(${(a.fileSizeBytes / 1024).toFixed(1)} KB · ${escapeHtml(a.uploadedBy)})</span>
+              </div>
+              ${d.status === 'Draft' ? `<button onclick="deleteAttachment('${d.id}', '${a.attachmentId}')" class="text-rose-400 hover:text-rose-300">Xóa</button>` : ''}
+            </div>
+          `).join('');
+
+        const commentsHtml = detail.comments.length === 0
+          ? '<p class="text-slate-500">Chưa có bình luận nào.</p>'
+          : detail.comments.map(c => `
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+              <div class="flex justify-between text-[11px]">
+                <span class="font-semibold text-indigo-300">${escapeHtml(c.author)}</span>
+                <span class="text-slate-500">${formatDate(c.createdAt)}</span>
+              </div>
+              <p class="text-slate-200 mt-1">${escapeHtml(c.content)}</p>
+            </div>
+          `).join('');
+
+        const historyHtml = detail.history.map(h => `
+          <div class="relative pl-5 pb-4 border-l border-slate-700 last:border-l-0 last:pb-0">
+            <span class="absolute -left-[5px] top-1 h-2.5 w-2.5 rounded-full bg-indigo-500 ring-4 ring-slate-900"></span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold text-white">${escapeHtml(h.action)}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">v${h.versionAfter}</span>
+              <span class="text-[11px] text-slate-400">bởi <b>${escapeHtml(h.performedBy)}</b> · ${formatDate(h.timestamp)}</span>
+            </div>
+            <p class="text-slate-300 mt-0.5">${escapeHtml(h.note)}</p>
+          </div>
+        `).join('');
+
+        document.getElementById('detailBody').innerHTML = `
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-2">
+            <div class="text-slate-200 whitespace-pre-wrap leading-relaxed">${escapeHtml(d.content)}</div>
+            ${d.rejectionReason ? `<div class="mt-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300"><b>Lý do từ chối gần nhất:</b> ${escapeHtml(d.rejectionReason)}</div>` : ''}
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">${actionButtons.join('')}</div>
+
+          ${d.status === 'Submitted' ? `
+            <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-3 flex flex-col sm:flex-row gap-2">
+              <input id="rejectReasonInput" type="text" placeholder="Nhập lý do từ chối (bắt buộc nếu bấm Từ chối) hoặc ghi chú phê duyệt..."
+                class="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-white focus:outline-none focus:border-indigo-500" />
+            </div>
+          ` : ''}
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between">
+                <h4 class="font-semibold text-white">📎 Tệp đính kèm</h4>
+                <label class="cursor-pointer px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 text-[11px] font-medium">
+                  + Tải lên tệp
+                  <input type="file" class="hidden" onchange="uploadAttachment('${d.id}', this)" />
+                </label>
+              </div>
+              <div class="space-y-1.5">${attachmentsHtml}</div>
+            </div>
+
+            <div class="space-y-2.5">
+              <h4 class="font-semibold text-white">💬 Trao đổi & Bình luận</h4>
+              <div class="space-y-1.5 max-h-44 overflow-y-auto">${commentsHtml}</div>
+              <div class="flex gap-2">
+                <input id="commentInput" type="text" placeholder="Viết bình luận..."
+                  class="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-white focus:outline-none focus:border-indigo-500"
+                  onkeydown="if(event.key==='Enter') addComment('${d.id}')" />
+                <button onclick="addComment('${d.id}')" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">Gửi</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            <h4 class="font-semibold text-white">🕒 Lịch sử Audit Trail</h4>
+            <div class="rounded-xl bg-slate-950 border border-slate-800 p-4">${historyHtml}</div>
+          </div>
+        `;
+
+        document.getElementById('detailModal').classList.remove('hidden');
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    function openEditFromDetail(doc) {
+      closeDetailModal();
+      openCreateModal(doc);
+    }
+
+    function closeDetailModal() {
+      state.activeDetailId = null;
+      document.getElementById('detailModal').classList.add('hidden');
+    }
+
+    async function transitionDoc(id, action, expectedVersion) {
+      const noteEl = document.getElementById('rejectReasonInput');
+      const note = noteEl ? noteEl.value.trim() : '';
+      try {
+        await apiFetch(`/documents/${id}/${action}`, {
+          method: 'POST',
+          body: JSON.stringify({ performedBy: state.currentUser, note, expectedVersion })
+        });
+        showAlert(`Thao tác '${action}' thành công!`, 'success');
+        await refreshAll();
+        await openDetailModal(id);
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function rejectDocWithReason(id, expectedVersion) {
+      const reason = document.getElementById('rejectReasonInput')?.value.trim() || '';
+      if (!reason) {
+        showAlert('Vui lòng nhập lý do từ chối vào ô ghi chú trước khi bấm Từ chối.', 'error');
+        document.getElementById('rejectReasonInput')?.focus();
+        return;
+      }
+      await transitionDoc(id, 'reject', expectedVersion);
+    }
+
+    async function deleteDoc(id, expectedVersion) {
+      try {
+        await apiFetch(`/documents/${id}?expectedVersion=${expectedVersion}`, { method: 'DELETE' });
+        closeDetailModal();
+        showAlert('Đã xóa tài liệu bản nháp.', 'success');
+        await refreshAll();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function uploadAttachment(docId, input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('uploadedBy', state.currentUser);
+      try {
+        await apiFetch(`/documents/${docId}/attachments`, { method: 'POST', body: fd });
+        showAlert(`Đã đính kèm '${file.name}'.`, 'success');
+        await openDetailModal(docId);
+      } catch (err) {
+        showAlert(err.message, 'error');
+      } finally {
+        input.value = '';
+      }
+    }
+
+    async function deleteAttachment(docId, attachmentId) {
+      try {
+        await apiFetch(`/documents/${docId}/attachments/${attachmentId}`, { method: 'DELETE' });
+        await openDetailModal(docId);
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function addComment(docId) {
+      const input = document.getElementById('commentInput');
+      const content = input.value.trim();
+      if (!content) return;
+      try {
+        await apiFetch(`/documents/${docId}/comments`, {
+          method: 'POST',
+          body: JSON.stringify({ author: state.currentUser, content })
+        });
+        input.value = '';
+        await openDetailModal(docId);
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    function exportCsv() {
+      window.location.href = `/documents/export/csv?${buildFilterParams(1).toString()}`;
+    }
+
+    async function runConcurrencyTest() {
+      const modal = document.getElementById('concurrencyModal');
+      const box = document.getElementById('concurrencyResult');
+      box.innerHTML = '<p class="text-slate-400">Đang tạo tài liệu mẫu và bắn đồng thời Approve + Reject...</p>';
+      modal.classList.remove('hidden');
+
+      try {
+        const created = await apiFetch('/documents', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: `Test Concurrency ${new Date().toLocaleTimeString('vi-VN')}`,
+            content: 'Kiểm thử Optimistic Concurrency Control (409 Conflict).',
+            creator: 'nguyen.kim.thanh.long',
+            approver: 'truong.phong.hc'
+          })
+        });
+        const submitted = await apiFetch(`/documents/${created.id}/submit`, {
+          method: 'POST',
+          body: JSON.stringify({ performedBy: 'nguyen.kim.thanh.long', expectedVersion: created.version })
+        });
+
+        const [r1, r2] = await Promise.allSettled([
+          apiFetch(`/documents/${submitted.id}/approve`, {
+            method: 'POST',
+            body: JSON.stringify({ performedBy: 'truong.phong.hc', note: 'Approve race', expectedVersion: submitted.version })
+          }),
+          apiFetch(`/documents/${submitted.id}/reject`, {
+            method: 'POST',
+            body: JSON.stringify({ performedBy: 'truong.phong.hc', reason: 'Reject race', expectedVersion: submitted.version })
+          })
+        ]);
+
+        const fmt = (label, r) => r.status === 'fulfilled'
+          ? `<div class="p-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"><b>${label}:</b> 200 OK → Trạng thái ${r.value.status} (v${r.value.version})</div>`
+          : `<div class="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300"><b>${label}:</b> HTTP ${r.reason.status || 409} → ${escapeHtml(r.reason.message)}</div>`;
+
+        box.innerHTML = `
+          <p class="text-slate-300">Tài liệu test: <b>${escapeHtml(submitted.title)}</b> (v${submitted.version})</p>
+          ${fmt('Luồng 1 (Approve)', r1)}
+          ${fmt('Luồng 2 (Reject)', r2)}
+        `;
+        await refreshAll();
+      } catch (err) {
+        box.innerHTML = `<div class="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function loadUnreadCount() {
+      const badge = document.getElementById('unreadBadge');
+      try {
+        const res = await apiFetch(`/api/notifications/unread-count?recipient=${encodeURIComponent(state.currentUser)}`);
+        if (res.unreadCount > 0) {
+          badge.textContent = res.unreadCount;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      } catch {
+        badge.classList.add('hidden');
+      }
+    }
+
+    async function loadNotifications() {
+      const list = document.getElementById('notificationsList');
+      const allUsers = document.getElementById('notifAllUsers').checked;
+      const unreadOnly = document.getElementById('notifUnreadOnly').checked;
+      const params = new URLSearchParams({ unreadOnly, page: 1, pageSize: 50 });
+      if (!allUsers) params.set('recipient', state.currentUser);
+
+      try {
+        const res = await apiFetch(`/api/notifications?${params.toString()}`);
+        if (res.items.length === 0) {
+          list.innerHTML = `<div class="rounded-2xl bg-slate-900 border border-slate-800 p-8 text-center text-xs text-slate-400">Hộp thư thông báo đang trống.</div>`;
+          return;
+        }
+        list.innerHTML = res.items.map(n => `
+          <div class="rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${n.isRead ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-900 border-indigo-500/40'}">
+            <div class="space-y-1 text-xs">
+              <div class="flex items-center gap-2 flex-wrap">
+                ${!n.isRead ? '<span class="h-2 w-2 rounded-full bg-indigo-400"></span>' : ''}
+                <span class="font-bold text-white">${escapeHtml(n.title)}</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300 text-[10px]">${escapeHtml(n.recipient)}</span>
+                <span class="text-[11px] text-slate-500">${formatDate(n.createdAt)}</span>
+              </div>
+              <p class="text-slate-300">${escapeHtml(n.message)}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 text-xs">
+              <button onclick="openDetailModal('${n.documentId}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Xem tài liệu</button>
+              ${!n.isRead ? `<button onclick="markNotificationRead('${n.id}')" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white">Đã đọc</button>` : '<span class="text-[11px] text-slate-500">Đã đọc</span>'}
+            </div>
+          </div>
+        `).join('');
+      } catch (err) {
+        list.innerHTML = `<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-4 text-xs text-amber-300">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function markNotificationRead(id) {
+      try {
+        await apiFetch(`/api/notifications/${id}/read`, { method: 'POST' });
+        await loadUnreadCount();
+        await loadNotifications();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function markAllNotificationsRead() {
+      const allUsers = document.getElementById('notifAllUsers').checked;
+      const qs = allUsers ? '' : `?recipient=${encodeURIComponent(state.currentUser)}`;
+      try {
+        await apiFetch(`/api/notifications/mark-all-read${qs}`, { method: 'POST' });
+        await loadUnreadCount();
+        await loadNotifications();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    function setPill(id, ok, text) {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.className = ok
+        ? 'px-2 py-0.5 rounded-full border bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+        : 'px-2 py-0.5 rounded-full border bg-rose-500/15 text-rose-300 border-rose-500/30';
+    }
+
+    function setFlowNode(id, ok) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = ok
+        ? 'rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-emerald-200'
+        : 'rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200';
+    }
+
+    async function loadHealth() {
+      try {
+        const h = await apiFetch('/health');
+        setPill('pillApi', h.status === 'Healthy', `API: ${h.status}`);
+        setPill('pillSqlite', h.sqlite.connected, `SQLite: ${h.sqlite.connected ? 'OK' : 'Err'}`);
+        setPill('pillRabbit', h.rabbitMq.connected, `RabbitMQ: ${h.rabbitMq.connected ? 'Online' : 'Offline'}`);
+        setPill('pillNotif', h.notificationService.online, `Notification: ${h.notificationService.online ? 'Online' : 'Offline'}`);
+        setPill('pillOutbox', h.outbox.pending === 0 && h.outbox.failed === 0, `Outbox Pending: ${h.outbox.pending} | Failed: ${h.outbox.failed}`);
+
+        setFlowNode('nodeApi', h.status === 'Healthy');
+        setFlowNode('nodeSqlite', h.sqlite.connected);
+        setFlowNode('nodeRabbit', h.rabbitMq.connected);
+        setFlowNode('nodeNotif', h.notificationService.online);
+        setFlowNode('nodeSignalR', state.signalRConnected);
+      } catch {
+        setPill('pillApi', false, 'API: Offline');
+      }
+    }
+
+    async function loadOutbox() {
+      const tbody = document.getElementById('outboxTableBody');
+      try {
+        const items = await apiFetch('/outbox?take=50');
+        if (items.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-400">Chưa có bản ghi Outbox nào.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = items.map(o => {
+          const badge = o.status === 'Published'
+            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+            : o.status === 'Failed'
+              ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+              : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+          return `
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-2.5 px-4 font-semibold text-white">${escapeHtml(o.eventType)}</td>
+              <td class="py-2.5 px-3 text-indigo-300">${escapeHtml(o.routingKey)}</td>
+              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge}">${escapeHtml(o.status)}</span></td>
+              <td class="py-2.5 px-3 text-slate-300">${o.retryCount}</td>
+              <td class="py-2.5 px-3 text-slate-400">${formatDate(o.occurredAt)}</td>
+              <td class="py-2.5 px-3 text-rose-300 max-w-xs truncate" title="${escapeHtml(o.lastError || '')}">${escapeHtml(o.lastError || '—')}</td>
+              <td class="py-2.5 px-4 text-right">
+                ${o.status !== 'Published' ? `<button onclick="retryOutbox('${o.id}')" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px]">Retry</button>` : '—'}
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function retryOutbox(id) {
+      try {
+        await apiFetch(`/outbox/${id}/retry`, { method: 'POST' });
+        showAlert('Đã đưa sự kiện Outbox vào hàng đợi gửi lại.', 'info');
+        await loadOutbox();
+        await loadHealth();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    let hubConnection = null;
+
+    async function initSignalR() {
+      if (typeof signalR === 'undefined') {
+        state.signalRConnected = false;
+        setInterval(() => {
+          loadUnreadCount();
+          loadHealth();
+        }, 5000);
+        return;
+      }
+
+      hubConnection = new signalR.HubConnectionBuilder()
+        .withUrl('/hubs/notifications')
+        .withAutomaticReconnect()
+        .build();
+
+      hubConnection.on('ReceiveNotification', async (notif) => {
+        showToast(notif.title, notif.message);
+        await loadUnreadCount();
+        if (state.currentTab === 'notifications') {
+          await loadNotifications();
+        }
+      });
+
+      hubConnection.on('NotificationsUpdated', async () => {
+        await loadUnreadCount();
+        await loadStats();
+        await loadDocuments();
+      });
+
+      hubConnection.onreconnected(async () => {
+        state.signalRConnected = true;
+        await joinSignalRGroup();
+      });
+
+      hubConnection.onclose(() => {
+        state.signalRConnected = false;
+      });
+
+      try {
+        await hubConnection.start();
+        state.signalRConnected = true;
+        await joinSignalRGroup();
+      } catch {
+        state.signalRConnected = false;
+      }
+    }
+
+    async function joinSignalRGroup() {
+      if (hubConnection && hubConnection.state === signalR.HubConnectionState.Connected) {
+        try {
+          await hubConnection.invoke('JoinUserChannel', state.currentUser);
+        } catch { /* ignore */ }
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([
+        loadStats(),
+        loadDocuments(),
+        loadHealth(),
+        loadUnreadCount()
+      ]);
+      if (state.currentTab === 'monitor') await loadOutbox();
+      if (state.currentTab === 'notifications') await loadNotifications();
+    }
+
+    (async function bootstrap() {
+      await refreshAll();
+      await initSignalR();
+      setInterval(loadHealth, 8000);
+    })();
+  </script>
+</body>
+</html>
